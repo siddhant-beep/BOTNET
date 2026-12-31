@@ -1,32 +1,26 @@
-from flask import Flask, jsonify
-from scapy.all import sniff, IP
 import threading
 
+from flask import Flask, jsonify
+from scapy.all import IP, sniff
+
+from history import PacketHistory
+
 app = Flask(__name__)
-packet_data = []  # Stores captured packets
+history = PacketHistory()
 
-# Function to capture packets
-def capture_packets():
-    def process_packet(packet):
-        if packet.haslayer(IP):
-            src_ip = packet[IP].src
-            dst_ip = packet[IP].dst
-            packet_data.append({"Source IP": src_ip, "Destination IP": dst_ip})
-            print(f"📡 Source IP: {src_ip} → Destination IP: {dst_ip}")
 
-    sniff(prn=process_packet, store=False, count=0)  # Capture indefinitely
+def process_packet(packet):
+    if packet.haslayer(IP):
+        history.record(packet[IP].src, packet[IP].dst)
 
-# Run packet capture in a separate thread
-threading.Thread(target=capture_packets, daemon=True).start()
 
-@app.route("/api/packets", methods=["GET"])
+@app.get("/api/packets")
 def get_packets():
-    return jsonify(packet_data)
-
-
-
-
+    return jsonify(history.snapshot())
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=5000)
+    threading.Thread(
+        target=sniff, kwargs={"prn": process_packet, "store": False}, daemon=True
+    ).start()
+    app.run(host="127.0.0.1", port=5000, debug=False)
